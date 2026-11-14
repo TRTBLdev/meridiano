@@ -86,10 +86,15 @@
   --technique-line: var(--strength-line-soft);
 }
 
+.timer-shell .timer-technique,
+.acu-timer-fullscreen .timer-technique,
 .yoga-active-timer .timer-technique {
-  --technique-text: #e8e6e3;
-  --technique-muted: rgba(232, 230, 227, 0.68);
-  --technique-line: rgba(255, 255, 255, 0.1);
+  --technique-text: var(--timer-shell-ink, var(--color-text-main));
+  --technique-muted: var(--timer-shell-muted, var(--color-text-muted));
+  --technique-line: var(--timer-shell-line, var(--color-divider-soft));
+}
+
+.yoga-active-timer .timer-technique {
   width: min(90vw, 42rem);
   margin: 0 auto 1rem;
 }

@@ -428,7 +428,7 @@ export async function renderMeditationScreen(container, db, onNavigate) {
             isAudioActive: localAudioActive,
             statusWithWave: false,
             compact: true,
-            dark: true,
+            dark: document.body.classList.contains('dark-theme'),
             optionClass: 'timer-dropdown-option'
           })}
 
@@ -518,7 +518,7 @@ export async function renderMeditationScreen(container, db, onNavigate) {
       const activeDotsLimit = Math.min(totalDotsCount, Math.floor((safeElapsed / totalDuration) * totalDotsCount));
       dots.forEach((dot, index) => {
         if (index < activeDotsLimit) {
-          dot.style.setProperty('--dot-color', '#E8E6E3');
+          dot.style.setProperty('--dot-color', 'var(--timer-shell-ink, var(--color-text-main))');
           dot.style.setProperty('--dot-glow', 'rgba(232, 230, 227, 0.55)');
           dot.classList.add('dot-on');
         } else if (dot.classList.contains('dot-on')) {

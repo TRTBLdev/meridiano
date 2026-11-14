@@ -1050,7 +1050,7 @@ export async function renderYogaScreen(container, db, onNavigate, orchestratorCo
       left: 0;
       width: 100vw;
       height: 100vh;
-      background-color: #0A0A0A;
+      background-color: var(--color-bg-base);
       z-index: 1000;
       display: flex;
       flex-direction: column;
@@ -1072,9 +1072,9 @@ export async function renderYogaScreen(container, db, onNavigate, orchestratorCo
       <div class="yoga-timer__stage">
         
         <!-- Nombre de asana/rebote -->
-        <h2 id="yoga-active-pose-name" style="font-size: 2.2rem; font-weight: 200; margin: 0 0 4px 0; color: #E8E6E3; text-transform: uppercase; letter-spacing: 0.2em; text-align: center; line-height: 1.2;">CARGANDO...</h2>
+        <h2 id="yoga-active-pose-name" style="font-size: 2.2rem; font-weight: 200; margin: 0 0 4px 0; color: var(--color-text-main); text-transform: uppercase; letter-spacing: 0.2em; text-align: center; line-height: 1.2;">CARGANDO...</h2>
         <span id="yoga-pose-subname" style="font-family: var(--font-ui); font-weight: 300; font-size: 0.85rem; color: var(--color-text-muted); text-transform: uppercase; letter-spacing: 0.1em; margin-bottom: 12px; text-align: center; min-height: 1.2rem; display: block;"></span>
-        <select id="yoga-level-select" aria-label="Nivel de apoyo" title="Nivel de apoyo" style="display:none; margin:0 auto 12px; background:transparent; color:#E8E6E3; border:1px solid rgba(255,255,255,.2); padding:5px 8px;"></select>
+        <select id="yoga-level-select" aria-label="Nivel de apoyo" title="Nivel de apoyo" style="display:none; margin:0 auto 12px; background:transparent; color:var(--color-text-main); border:1px solid var(--color-divider); padding:5px 8px;"></select>
 
         ${renderTechniqueDetails({
           id: 'yoga-technique',
@@ -1110,7 +1110,7 @@ export async function renderYogaScreen(container, db, onNavigate, orchestratorCo
             audioMode: localAudioMode,
             isAudioActive: localAudioActive,
             compact: true,
-            dark: true,
+            dark: document.body.classList.contains('dark-theme'),
             statusWithWave: false
           })}
 
@@ -1339,7 +1339,7 @@ export async function renderYogaScreen(container, db, onNavigate, orchestratorCo
         poseSubname.textContent = 'REPOSO FINAL';
         poseSubname.style.color = '#AB47BC';
       } else {
-        timerEl.style.backgroundColor = '#0A0A0A';
+        timerEl.style.backgroundColor = '';
         poseSubname.style.color = 'var(--color-text-muted)';
         if (phase.segmentInstruction) {
           poseSubname.textContent = phase.segmentInstruction;

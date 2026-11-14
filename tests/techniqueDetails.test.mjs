@@ -28,6 +28,8 @@ test('el timer de movilidad expone iconos accesibles y confirmación de paso', (
   const html = renderMobilityTimerContent();
   for (const id of ['prev', 'play', 'skip', 'restart', 'exit']) assert.match(html, new RegExp(`id="mobility-${id}"[^>]*aria-label=`));
   assert.match(html, /id="mobility-clock"[^>]*role="timer"/);
+  assert.match(html, /id="mobility-progress"/);
+  assert.match(html, /id="mobility-total-elapsed"/);
   assert.match(html, /id="mobility-complete"[^>]*>Completar paso/);
   assert.match(html, /<svg/);
 });

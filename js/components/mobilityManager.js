@@ -1,6 +1,6 @@
 import { getAllData, putData, deleteData } from '../db.js';
 import { escapeHTML, escapeAttribute } from '../utils/sanitize.js';
-import { MOBILITY_MODES, MOBILITY_MODE_LABELS, MOBILITY_CATEGORIES, MOBILITY_CATEGORY_LABELS } from '../utils/mobilityUtils.js';
+import { MOBILITY_MODES, MOBILITY_MODE_LABELS, MOBILITY_CATEGORIES, MOBILITY_CATEGORY_LABELS, normalizeMobilityExercise, getMobilityTechniqueSummary } from '../utils/mobilityUtils.js';
 import { renderLobbyAction } from './lobbyUi.js';
 import { setAccordionExpanded } from './ui.js';
 
@@ -31,9 +31,12 @@ export async function renderMobilityManager(container, db) {
     });
     const list = container.querySelector('#mobility-ex-list');
     if (!exercises.length) list.innerHTML = '<p>No hay ejercicios de movilidad. Crea uno para construir rutinas.</p>';
-    exercises.forEach(exercise => {
+    exercises.forEach(rawExercise => {
+      const exercise = normalizeMobilityExercise(rawExercise);
+      const { completed, total } = getMobilityTechniqueSummary(exercise);
+      const modeUnit = exercise.defaultMode === 'repetitions' ? 'reps' : 's';
       const item = document.createElement('article'); item.className = 'strength-manager__item';
-      item.innerHTML = `<div class="strength-manager__item-main"><strong>${escapeHTML(exercise.name)}</strong><span>${escapeHTML(MOBILITY_CATEGORY_LABELS[exercise.category] || '')} · ${escapeHTML(exercise.focus || '')}</span></div><div class="strength-manager__item-actions">${renderLobbyAction({ kind: 'icon', icon: 'edit', label: 'Editar ejercicio', className: 'edit' })}${renderLobbyAction({ kind: 'icon', icon: 'delete', label: 'Eliminar ejercicio', className: 'remove' })}</div>`;
+      item.innerHTML = `<div class="strength-manager__item-main"><strong>${escapeHTML(exercise.name)}</strong><span>${escapeHTML(MOBILITY_CATEGORY_LABELS[exercise.category] || '')} · ${escapeHTML(MOBILITY_MODE_LABELS[exercise.defaultMode] || '')} ${exercise.defaultTarget}${modeUnit} · ${completed}/${total} notas técnicas</span></div><div class="strength-manager__item-actions">${renderLobbyAction({ kind: 'icon', icon: 'edit', label: 'Editar ejercicio', className: 'edit' })}${renderLobbyAction({ kind: 'icon', icon: 'delete', label: 'Eliminar ejercicio', className: 'remove' })}</div>`;
       item.querySelector('.edit').onclick = () => { editing = exercise; formOpen = true; render(); };
       item.querySelector('.remove').onclick = async () => {
         const affected = routines.filter(r => r.steps?.some(s => s.exerciseId === exercise.id));

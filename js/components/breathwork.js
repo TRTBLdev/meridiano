@@ -359,7 +359,7 @@ export async function renderBreathworkScreen(container, db, onNavigate, orchestr
               isAudioActive: localAudioActive,
               statusWithWave: false,
               compact: true,
-              dark: true,
+              dark: document.body.classList.contains('dark-theme'),
               optionClass: 'timer-dropdown-option'
             })}
 

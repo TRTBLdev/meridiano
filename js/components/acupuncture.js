@@ -862,7 +862,7 @@ export async function renderAcupunctureScreen(container, db, onNavigate, orchest
             audioMode: localAudioMode,
             isAudioActive: localAudioActive,
             compact: true,
-            dark: true,
+            dark: document.body.classList.contains('dark-theme'),
             statusWithWave: false
           })}
           

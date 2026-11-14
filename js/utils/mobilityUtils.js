@@ -5,6 +5,30 @@ export const MOBILITY_MODE_LABELS = { duration: 'Tiempo', repetitions: 'Repetici
 export const MOBILITY_SIDE_LABELS = { none: 'Sin lado', left: 'Izquierda', right: 'Derecha', bilateral: 'Bilateral', alternating: 'Alternado' };
 export const MOBILITY_CATEGORY_LABELS = { joint_mobility: 'Movilidad articular', decompression: 'Descompresión', neurodynamic: 'Neurodinamia', motor_control: 'Control motor', other: 'Otro' };
 
+export function normalizeMobilityExercise(exercise = {}) {
+  const defaultMode = MOBILITY_MODES.includes(exercise.defaultMode) ? exercise.defaultMode : 'duration';
+  const parsedTarget = Number(exercise.defaultTarget);
+  const defaultTarget = Number.isInteger(parsedTarget) && parsedTarget > 0 ? parsedTarget : 60;
+  return {
+    ...exercise,
+    defaultMode,
+    defaultTarget,
+    focus: String(exercise.focus || exercise.description || '').trim(),
+    preparation: String(exercise.preparation || '').trim(),
+    execution: String(exercise.execution || exercise.instructions || '').trim(),
+    precautions: String(exercise.precautions || '').trim(),
+    equipment: Array.isArray(exercise.equipment) ? exercise.equipment.filter(Boolean) : [],
+    familyId: exercise.familyId || null
+  };
+}
+
+export function getMobilityTechniqueSummary(exercise) {
+  const normalized = normalizeMobilityExercise(exercise);
+  const keys = ['focus', 'preparation', 'execution', 'precautions'];
+  const completed = keys.filter(key => Boolean(normalized[key])).length;
+  return { completed, total: keys.length };
+}
+
 export function validateMobilityRoutine(routine, exercises) {
   if (typeof routine?.name !== 'string' || !routine.name.trim()) return 'Falta el nombre';
   if (!Array.isArray(routine.steps) || !routine.steps.length) return 'Sin pasos';
@@ -17,13 +41,18 @@ export function validateMobilityRoutine(routine, exercises) {
 }
 
 export function buildMobilityPhases(routine, exercises) {
-  const byId = new Map((exercises || []).map(exercise => [exercise.id, exercise]));
+  const byId = new Map((exercises || []).map(exercise => [exercise.id, normalizeMobilityExercise(exercise)]));
+  const steps = routine?.steps || [];
   const phases = [];
-  (routine?.steps || []).forEach((step, index) => {
+  steps.forEach((step, index) => {
     const exercise = byId.get(step.exerciseId);
     if (!exercise) return;
     phases.push({ type: 'exercise', index, step, exercise });
-    if (index < routine.steps.length - 1 && Number(step.transitionAfter) > 0) phases.push({ type: 'transition', index, duration: Number(step.transitionAfter) });
+    if (index < steps.length - 1 && Number(step.transitionAfter) > 0) {
+      const nextStep = steps[index + 1];
+      const nextExercise = nextStep ? byId.get(nextStep.exerciseId) || null : null;
+      phases.push({ type: 'transition', index, duration: Number(step.transitionAfter), nextStep, nextExercise });
+    }
   });
   return phases;
 }
