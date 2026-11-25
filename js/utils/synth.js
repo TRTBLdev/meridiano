@@ -9,7 +9,9 @@ let quartzAudioContext = null;
 /** Prepara el contexto compartido de avisos sonoros desde un gesto del usuario. */
 export function prepareQuartzAudio() {
   try {
-    if (!quartzAudioContext) quartzAudioContext = new (window.AudioContext || window.webkitAudioContext)();
+    if (!quartzAudioContext || quartzAudioContext.state === 'closed') {
+      quartzAudioContext = new (window.AudioContext || window.webkitAudioContext)();
+    }
     return quartzAudioContext.state === 'suspended'
       ? quartzAudioContext.resume()
       : Promise.resolve();
@@ -207,7 +209,9 @@ export function createSynthEngine() {
  */
 export function playQuartzBowlRing(base = 432, duration = 3.5) {
   try {
-    const tempCtx = quartzAudioContext || new (window.AudioContext || window.webkitAudioContext)();
+    const tempCtx = (!quartzAudioContext || quartzAudioContext.state === 'closed')
+      ? new (window.AudioContext || window.webkitAudioContext)()
+      : quartzAudioContext;
     quartzAudioContext = tempCtx;
     const play = () => {
       const osc1 = tempCtx.createOscillator();

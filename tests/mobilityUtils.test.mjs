@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { normalizeMobilityExercise, getMobilityTechniqueSummary, validateMobilityRoutine, buildMobilityPhases, estimateMobilityDuration, recordMobilityEntry } from '../js/utils/mobilityUtils.js';
+import { normalizeMobilityExercise, getMobilityTechniqueSummary, validateMobilityRoutine, buildMobilityPhases, estimateMobilityDuration, getMobilityPhaseDuration, resolveMobilityAdvance, recordMobilityEntry } from '../js/utils/mobilityUtils.js';
 
 const exercises = [{ id: 'a', name: 'Ejercicio A' }, { id: 'b', name: 'Ejercicio B' }];
 const routine = { name: 'Rutina', steps: [{ exerciseId: 'a', mode: 'repetitions', targetValue: 10, side: 'left', transitionAfter: 5 }, { exerciseId: 'b', mode: 'hold', targetValue: 30, side: 'bilateral', transitionAfter: 0 }] };
@@ -29,4 +29,46 @@ test('normaliza ejercicios heredados, resume notas técnicas y expone siguiente 
   assert.equal(phases[1].type, 'transition');
   assert.equal(phases[1].nextExercise?.id, 'b');
   assert.equal(phases[1].nextStep?.targetValue, 30);
+});
+
+test('emite campana final cuando el último paso es por tiempo (duration, sin repeticiones)', () => {
+  const timedRoutine = {
+    name: 'Rutina por tiempo',
+    steps: [
+      { exerciseId: 'a', mode: 'duration', targetValue: 45, side: 'left', transitionAfter: 5 },
+      { exerciseId: 'b', mode: 'duration', targetValue: 60, side: 'right', transitionAfter: 0 }
+    ]
+  };
+  const phases = buildMobilityPhases(timedRoutine, exercises);
+  assert.equal(getMobilityPhaseDuration(phases[0]), 45);
+  assert.equal(getMobilityPhaseDuration(phases[1]), 5);
+  assert.equal(getMobilityPhaseDuration(phases[2]), 60);
+  assert.equal(getMobilityPhaseDuration(buildMobilityPhases(routine, exercises)[0]), null);
+
+  assert.deepEqual(resolveMobilityAdvance(phases, 0), {
+    isLastPhase: false,
+    nextIndex: 1,
+    cue: { frequency: 432, duration: 2 }
+  });
+  assert.deepEqual(resolveMobilityAdvance(phases, 1), {
+    isLastPhase: false,
+    nextIndex: 2,
+    cue: { frequency: 432, duration: 2 }
+  });
+  assert.deepEqual(resolveMobilityAdvance(phases, 2), {
+    isLastPhase: true,
+    nextIndex: 2,
+    cue: { frequency: 432, duration: 4.5 }
+  });
+
+  const singleTimedPhases = buildMobilityPhases({
+    name: 'Paso único por tiempo',
+    steps: [{ exerciseId: 'a', mode: 'duration', targetValue: 30, side: 'none', transitionAfter: 0 }]
+  }, exercises);
+  assert.equal(getMobilityPhaseDuration(singleTimedPhases[0]), 30);
+  assert.deepEqual(resolveMobilityAdvance(singleTimedPhases, 0), {
+    isLastPhase: true,
+    nextIndex: 0,
+    cue: { frequency: 432, duration: 4.5 }
+  });
 });

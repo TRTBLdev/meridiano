@@ -61,6 +61,19 @@ export function estimateMobilityDuration(routine) {
   return (routine?.steps || []).reduce((total, step, index, steps) => total + (Number(step.targetValue) || 0) * (step.mode === 'repetitions' ? 4 : 1) + (index < steps.length - 1 ? Number(step.transitionAfter) || 0 : 0), 0);
 }
 
+export function getMobilityPhaseDuration(phase) {
+  if (!phase) return null;
+  if (phase.type === 'transition') return Number(phase.duration);
+  return phase.step?.mode === 'repetitions' ? null : Number(phase.step?.targetValue);
+}
+
+export function resolveMobilityAdvance(phases, index) {
+  const isLastPhase = !Array.isArray(phases) || index >= phases.length - 1;
+  return isLastPhase
+    ? { isLastPhase: true, nextIndex: index, cue: { frequency: 432, duration: 4.5 } }
+    : { isLastPhase: false, nextIndex: index + 1, cue: { frequency: 432, duration: 2 } };
+}
+
 export function recordMobilityEntry(entries, phase, status, elapsedSeconds) {
   const entry = { stepIndex: phase.index, exerciseId: phase.exercise.id, exerciseName: phase.exercise.name, mode: phase.step.mode, targetValue: Number(phase.step.targetValue), side: phase.step.side, status, elapsedSeconds: Math.max(0, Math.round(elapsedSeconds)) };
   return [...entries.filter(item => item.stepIndex !== phase.index), entry];

@@ -7,7 +7,7 @@ import { renderTechnicalTitle } from './ui.js';
 import { renderDotMatrix } from '../utils/dotmatrix.js';
 import { playQuartzBowlRing, prepareQuartzAudio } from '../utils/synth.js';
 import { createModuleResult, formatDurationSeconds } from '../utils/sessionResults.js';
-import { MOBILITY_MODES, MOBILITY_MODE_LABELS, MOBILITY_SIDES, MOBILITY_SIDE_LABELS, normalizeMobilityExercise, validateMobilityRoutine, buildMobilityPhases, estimateMobilityDuration, recordMobilityEntry } from '../utils/mobilityUtils.js';
+import { MOBILITY_MODES, MOBILITY_MODE_LABELS, MOBILITY_SIDES, MOBILITY_SIDE_LABELS, normalizeMobilityExercise, validateMobilityRoutine, buildMobilityPhases, estimateMobilityDuration, getMobilityPhaseDuration, resolveMobilityAdvance, recordMobilityEntry } from '../utils/mobilityUtils.js';
 
 const playIcon = '<svg viewBox="0 0 24 24" width="16" height="16" fill="currentColor" aria-hidden="true"><polygon points="5 3 19 12 5 21"></polygon></svg>';
 const pauseIcon = '<svg viewBox="0 0 24 24" width="16" height="16" fill="currentColor" aria-hidden="true"><rect x="6" y="4" width="3" height="16" rx="1"></rect><rect x="15" y="4" width="3" height="16" rx="1"></rect></svg>';
@@ -90,7 +90,7 @@ export async function renderMobilityScreen(container, db, onNavigate, orchestrat
     container.innerHTML = ''; container.appendChild(root);
     populateTimerDots(root.querySelector('#mobility-timer-grid'), 5184);
     const phaseEl = root.querySelector('#mobility-phase'); const clockEl = root.querySelector('#mobility-clock'); const techniqueEl = root.querySelector('#mobility-technique'); const play = root.querySelector('#mobility-play'); const complete = root.querySelector('#mobility-complete'); const progressEl = root.querySelector('#mobility-progress'); const totalElapsedEl = root.querySelector('#mobility-total-elapsed');
-    const phaseDuration = phase => phase.type === 'transition' ? phase.duration : phase.step.mode === 'repetitions' ? null : Number(phase.step.targetValue);
+    const phaseDuration = getMobilityPhaseDuration;
     function renderPhaseTechnique(exercise) {
       return renderTechniqueDetails({ open: true, sections: [{ title: 'Enfoque', content: exercise.focus }, { title: 'Preparación', content: exercise.preparation }, { title: 'Ejecución', content: exercise.execution }, { title: 'Precauciones', content: exercise.precautions }] });
     }
@@ -121,8 +121,10 @@ export async function renderMobilityScreen(container, db, onNavigate, orchestrat
       play.setAttribute('aria-label', playLabel); play.title = playLabel;
     }
     function capture() { if (!running) return; const now = Date.now(); const delta = Math.max(0, (now - lastTick) / 1000); lastTick = now; elapsed += delta; phaseElapsed += delta; }
-    async function finish() {
-      if (finishing) return; finishing = true; running = false; clearInterval(interval); await wake.release();
+    async function finish(cue = { frequency: 432, duration: 4.5 }) {
+      if (finishing) return; finishing = true; running = false; clearInterval(interval);
+      if (cue) playQuartzBowlRing(cue.frequency, cue.duration);
+      await wake.release();
       const result = createModuleResult('mobility', elapsed, { routineId: routine.id, routineName: routine.name, entries });
       if (orchestratorConfig?.onComplete) { orchestratorConfig.onComplete(result); return; }
       try { await addData(db, 'sessions_log', { type: 'mobility', sessionId: routine.id, tags: ['mobility'], date: new Date().toISOString(), duration: Math.max(1, Math.round(elapsed / 60)), activeDurationSeconds: Math.round(elapsed), notes: `Rutina de movilidad completada: ${routine.name}.`, details: `Movilidad: ${routine.name}`, mobilityResult: result }); }
@@ -131,14 +133,18 @@ export async function renderMobilityScreen(container, db, onNavigate, orchestrat
     }
     function advance(status = 'completed') {
       const phase = phases[index]; if (phase.type === 'exercise') entries = recordMobilityEntry(entries, phase, status, phaseElapsed);
-      if (index === phases.length - 1) { finish(); return; } index++; phaseElapsed = 0; lastTick = Date.now(); playQuartzBowlRing(432, 2); show();
+      const next = resolveMobilityAdvance(phases, index);
+      if (next.isLastPhase) { finish(next.cue); return; }
+      index = next.nextIndex; phaseElapsed = 0; lastTick = Date.now();
+      if (next.cue) playQuartzBowlRing(next.cue.frequency, next.cue.duration);
+      show();
     }
     play.onclick = () => { if (running) { capture(); running = false; clearInterval(interval); wake.release(); } else { prepareQuartzAudio().catch(() => {}); started = true; running = true; lastTick = Date.now(); wake.request(); interval = setInterval(() => { capture(); const duration = phaseDuration(phases[index]); if (duration !== null && phaseElapsed >= duration) { advance(); } else show(); }, 250); } show(); };
     complete.onclick = () => { capture(); advance(); };
     root.querySelector('#mobility-skip').onclick = () => { capture(); advance('skipped'); };
     root.querySelector('#mobility-prev').onclick = () => { capture(); index = Math.max(0, index - 1); phaseElapsed = 0; lastTick = Date.now(); show(); };
     root.querySelector('#mobility-restart').onclick = () => { capture(); phaseElapsed = 0; lastTick = Date.now(); show(); };
-    root.querySelector('#mobility-exit').onclick = async () => { const wasRunning = running; if (running) { capture(); running = false; clearInterval(interval); } show(); if (await requestTimerExitConfirmation(root)) { await wake.release(); if (orchestratorConfig) onNavigate('sessions'); else lobby(); } else if (wasRunning) { running = true; lastTick = Date.now(); interval = setInterval(() => { capture(); const duration = phaseDuration(phases[index]); if (duration !== null && phaseElapsed >= duration) advance(); else show(); }, 250); show(); } };
+    root.querySelector('#mobility-exit').onclick = async () => { const wasRunning = running; if (running) { capture(); running = false; clearInterval(interval); } show(); if (await requestTimerExitConfirmation(root)) { await wake.release(); if (orchestratorConfig) onNavigate('sessions'); else lobby(); } else if (wasRunning) { prepareQuartzAudio().catch(() => {}); running = true; lastTick = Date.now(); interval = setInterval(() => { capture(); const duration = phaseDuration(phases[index]); if (duration !== null && phaseElapsed >= duration) advance(); else show(); }, 250); show(); } };
     show();
   }
   if (orchestratorConfig) { const routine = routines.find(item => item.id === orchestratorConfig.presetId); if (routine) timer(routine); else { container.innerHTML = shell('Movilidad', '<p>Rutina no disponible.</p>'); container.querySelector('#mobility-back').onclick = () => onNavigate('sessions'); } }
