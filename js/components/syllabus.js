@@ -1,3 +1,4 @@
+import { addVersionActions, createArchiveFilter } from './evolutionUi.js';
 import { getAllData, putData, deleteData, addData } from '../db.js';
 import { escapeAttribute, escapeHTML } from '../utils/sanitize.js';
 import { renderTechnicalTitle, setAccordionExpanded } from './ui.js';
@@ -17,6 +18,7 @@ export async function renderSyllabusScreen(container, db, onNavigate) {
   let breathworkPatterns = [];
   let yogaPostures = [];
   let yogaBlocks = [];
+  const filterSessions = createArchiveFilter();
   let compoundSessions = [];
   let meditationPresets = [];
 
@@ -1161,12 +1163,13 @@ export async function renderSyllabusScreen(container, db, onNavigate) {
 
     const listEl = container.querySelector('#compound-sessions-list');
     
-    if (compoundSessions.length === 0) {
+    const visible = filterSessions(listEl, compoundSessions, () => renderCompoundSessionsManager(container));
+    if (visible.length === 0) {
       listEl.innerHTML = '<p style="color:var(--color-text-muted); font-size:0.8rem; padding:16px;">No hay sesiones compuestas registradas. Haz clic en "+ Crear Nueva Sesión".</p>';
       return;
     }
 
-    compoundSessions.forEach(session => {
+    visible.forEach(session => {
       const blocksHtml = session.blocks.map((b, i) => {
         return `<div style="font-size:0.75rem; color:var(--color-text-main); margin-bottom:4px;">
           <span style="color:var(--color-accent-red); font-weight:bold;">${i + 1}.</span> 
@@ -1195,12 +1198,6 @@ export async function renderSyllabusScreen(container, db, onNavigate) {
                   <path d="M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z"></path>
                 </svg>
               </button>
-              <button class="btn-action-icon delete-icon btn-delete-cs" title="Borrar" aria-label="Borrar">
-                <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">
-                  <polyline points="3 6 5 6 21 6"></polyline>
-                  <path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"></path>
-                </svg>
-              </button>
             </div>
           </div>
         </div>
@@ -1210,11 +1207,12 @@ export async function renderSyllabusScreen(container, db, onNavigate) {
         onNavigate('sessions', session.id);
       });
 
-      card.querySelector('.btn-delete-cs').addEventListener('click', async () => {
-        if (confirm(`¿Seguro que deseas eliminar la sesión "${session.name}"?`)) {
-          await deleteData(db, 'compound_sessions', session.id);
-          refresh();
-        }
+      addVersionActions(card.querySelector('.btn-edit-cs').parentElement, session, copy => {
+        delete copy.packId;
+        onNavigate('sessions', { draft: copy });
+      }, async status => {
+        await putData(db, 'compound_sessions', { ...session, status });
+        await refresh();
       });
 
       listEl.appendChild(card);

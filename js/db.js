@@ -1,3 +1,4 @@
+import { hasExecution } from './utils/evolution.js';
 import { defaultAcupuncture } from './seeds/acupuncture_points_seed.js';
 import { defaultMeridians } from './seeds/meridians_seed.js';
 
@@ -204,8 +205,8 @@ export async function seedDatabase() {
 }
 
 /**
- * Elimina cualquier ejercicio residual duplicado con sufijo '-5kg' y reconecta
- * los circuitos existentes al ejercicio base con weightOverride: 5.
+ * Consolida duplicados históricos de 5 kg sin ejecuciones registradas.
+ * Los circuitos correspondientes apuntan al ejercicio base con weightOverride: 5.
  */
 export async function cleanupDuplicate5kgExercises(db) {
   try {
@@ -215,25 +216,8 @@ export async function cleanupDuplicate5kgExercises(db) {
       'str-bisagra-cadera-5kg': 'str-bisagra-cadera'
     };
 
-    for (const dupId of Object.keys(duplicateMap)) {
-      await deleteData(db, 'strength_exercises', dupId);
-    }
-
-    const circuits = await getAllData(db, 'strength_circuits');
-    for (const circuit of circuits) {
-      if (Array.isArray(circuit.exercises)) {
-        let modified = false;
-        circuit.exercises.forEach(entry => {
-          if (duplicateMap[entry.exerciseId]) {
-            entry.exerciseId = duplicateMap[entry.exerciseId];
-            entry.weightOverride = 5;
-            modified = true;
-          }
-        });
-        if (modified) {
-          await putData(db, 'strength_circuits', circuit);
-        }
-      }
+    for (const [duplicateId, replacementId] of Object.entries(duplicateMap)) {
+      await removeStrengthExercise(db, duplicateId, replacementId);
     }
   } catch (err) {
     console.warn('[DB] Error during cleanupDuplicate5kgExercises:', err);
@@ -309,38 +293,52 @@ export function deleteData(db, storeName, id) {
   });
 }
 
-export async function deleteStrengthExerciseAndDetach(db, exerciseId) {
-  await deleteData(db, 'strength_exercises', exerciseId);
-  const circuits = await getAllData(db, 'strength_circuits');
-  let affectedCircuits = 0;
-  for (const circuit of circuits) {
-    if (Array.isArray(circuit.exercises)) {
-      const originalCount = circuit.exercises.length;
-      circuit.exercises = circuit.exercises.filter(e => e.exerciseId !== exerciseId);
-      if (circuit.exercises.length !== originalCount) {
-        affectedCircuits++;
-        await putData(db, 'strength_circuits', circuit);
+export function removeStrengthExercise(db, exerciseId, replacementId = null) {
+  return new Promise((resolve, reject) => {
+    const tx = db.transaction(['strength_exercises', 'strength_circuits', 'sessions_log'], 'readwrite');
+    const exercises = tx.objectStore('strength_exercises');
+    let archived = false;
+    tx.oncomplete = () => resolve({ archived });
+    tx.onabort = () => reject(tx.error || new Error('No se pudo retirar el ejercicio.'));
+    const logs = tx.objectStore('sessions_log').openCursor();
+    logs.onsuccess = () => {
+      const cursor = logs.result;
+      if (cursor && !hasExecution(cursor.value, exerciseId)) {
+        cursor.continue();
+        return;
       }
-    }
-  }
-  return { affectedCircuits };
-}
-
-export async function deleteStrengthCircuitAndDetach(db, circuitId) {
-  await deleteData(db, 'strength_circuits', circuitId);
-  const compoundSessions = await getAllData(db, 'compound_sessions');
-  let affectedSessions = 0;
-  for (const session of compoundSessions) {
-    if (Array.isArray(session.blocks)) {
-      const originalCount = session.blocks.length;
-      session.blocks = session.blocks.filter(b => !(b.module === 'strength' && b.presetId === circuitId));
-      if (session.blocks.length !== originalCount) {
-        affectedSessions++;
-        await putData(db, 'compound_sessions', session);
+      if (cursor) {
+        // La consolidación al arrancar conserva el estado elegido por el usuario.
+        if (replacementId) return;
+        const request = exercises.get(exerciseId);
+        request.onsuccess = () => {
+          if (request.result) {
+            exercises.put({ ...request.result, status: 'archived' });
+            archived = true;
+          }
+        };
+        return;
       }
-    }
-  }
-  return { affectedSessions };
+      exercises.delete(exerciseId);
+      const circuits = tx.objectStore('strength_circuits').openCursor();
+      circuits.onsuccess = () => {
+        const item = circuits.result;
+        if (!item) return;
+        const circuit = item.value;
+        if (circuit.exercises?.some(entry => entry.exerciseId === exerciseId)) {
+          const entries = replacementId
+            ? circuit.exercises.map(entry => entry.exerciseId === exerciseId
+              ? { ...entry, exerciseId: replacementId, weightOverride: 5 }
+              : entry)
+            : circuit.exercises.filter(entry => entry.exerciseId !== exerciseId);
+          const update = item.update({ ...circuit, exercises: entries });
+          update.onsuccess = () => item.continue();
+        } else {
+          item.continue();
+        }
+      };
+    };
+  });
 }
 
 export async function exportDatabase(db, mode = 'all') {

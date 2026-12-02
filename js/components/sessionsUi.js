@@ -27,8 +27,7 @@ export function renderCompoundSessionCard(session, { invalidReason = '', system 
       </div>
       <div class="compound-session-card__icons">
         ${suggested ? '<span class="routine-suggestion-badge">Sugerencia de hoy</span>' : ''}
-        ${system ? '' : `${renderLobbyAction({ kind: 'icon', icon: 'edit', label: 'Editar sesión', className: 'btn-edit-session' })}
-        ${renderLobbyAction({ kind: 'icon', icon: 'delete', label: 'Borrar sesión', className: 'btn-delete-session' })}`}
+        ${system ? '' : renderLobbyAction({ kind: 'icon', icon: 'edit', label: 'Editar sesión', className: 'btn-edit-session' })}
       </div>
     </div>
     <div class="compound-session-card__blocks">${blocks}</div>
@@ -39,7 +38,8 @@ export function renderCompoundSessionCard(session, { invalidReason = '', system 
 }
 
 export function renderCompoundSessionBlock(block, index, totalBlocks, presetsCatalog, { invalidReason = '' } = {}) {
-  const availablePresets = presetsCatalog[block.module] || [];
+  const availablePresets = (presetsCatalog[block.module] || []).filter(preset =>
+    preset.status !== 'archived' || preset.id === block.presetId);
   const hasCurrentPreset = availablePresets.some(preset => preset.id === block.presetId);
   const invalidCurrentOption = !hasCurrentPreset
     ? block.presetId
@@ -47,7 +47,7 @@ export function renderCompoundSessionBlock(block, index, totalBlocks, presetsCat
       : '<option value="" selected disabled>Seleccionar preset</option>'
     : '';
   const options = invalidCurrentOption + availablePresets.map(preset =>
-    `<option value="${escapeHTML(preset.id)}" ${preset.id === block.presetId ? 'selected' : ''}>${escapeHTML(preset.name)}</option>`
+    `<option value="${escapeHTML(preset.id)}" ${preset.id === block.presetId ? 'selected' : ''}${preset.status === 'archived' ? ' disabled' : ''}>${escapeHTML(preset.name)}${preset.status === 'archived' ? ' (archivado)' : ''}</option>`
   ).join('');
 
   return `

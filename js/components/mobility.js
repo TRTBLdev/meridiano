@@ -1,4 +1,5 @@
-import { getAllData, putData, deleteData, addData } from '../db.js';
+import { addVersionActions, createArchiveFilter } from './evolutionUi.js';
+import { getAllData, putData, addData } from '../db.js';
 import { escapeHTML, escapeAttribute } from '../utils/sanitize.js';
 import { createWakeLockController, createTimerShell, requestTimerExitConfirmation, renderTimerIcon, populateTimerDots } from './timerShell.js';
 import { renderTechniqueDetails } from './techniqueDetails.js';
@@ -19,6 +20,7 @@ export function renderMobilityTimerContent() {
 export async function renderMobilityScreen(container, db, onNavigate, orchestratorConfig = null) {
   let exercises = await getAllData(db, 'mobility_exercises');
   let routines = await getAllData(db, 'mobility_routines');
+  const filterList = createArchiveFilter();
   let draft = null;
   const wake = createWakeLockController();
   const options = (values, labels, selected) => values.map(value => `<option value="${value}" ${selected === value ? 'selected' : ''}>${labels[value]}</option>`).join('');
@@ -28,10 +30,11 @@ export async function renderMobilityScreen(container, db, onNavigate, orchestrat
   function lobby() {
     container.innerHTML = renderLobbyShell({ title: 'Movilidad', action: renderLobbyAction({ kind: 'text', label: '+ Crear rutina', id: 'mobility-create' }), variant: 'list', content: '<div id="mobility-routines" class="practice-list"></div>' });
     container.querySelector('#btn-back-home').onclick = () => onNavigate('inicio');
-    container.querySelector('#mobility-create').onclick = () => { draft = { id: `mobility-routine-${Date.now()}`, name: '', description: '', steps: [] }; builder(); };
+    container.querySelector('#mobility-create').onclick = () => { draft = { status: 'active', id: `mobility-routine-${Date.now()}`, name: '', description: '', steps: [] }; builder(); };
     const list = container.querySelector('#mobility-routines');
-    if (!routines.length) list.innerHTML = '<p class="lobby-empty">No hay rutinas. Crea ejercicios en Base de Datos y construye una rutina aquí.</p>';
-    routines.forEach(routine => {
+    const visible = filterList(list, routines, lobby);
+    if (!visible.length) list.innerHTML = '<p class="lobby-empty">No hay rutinas. Crea ejercicios en Base de Datos y construye una rutina aquí.</p>';
+    visible.forEach(routine => {
       const issue = validateMobilityRoutine(routine, exercises);
       const staging = document.createElement('div');
       const actions = renderLobbyAction({ kind: 'icon', icon: 'play', label: 'Iniciar rutina', className: 'play', disabled: Boolean(issue) });
@@ -41,19 +44,20 @@ export async function renderMobilityScreen(container, db, onNavigate, orchestrat
         const trans = Number(step.transitionAfter) > 0 ? ` + ${step.transitionAfter}s transición` : '';
         return `<div class="practice-timeline__item"><span class="practice-timeline__index">${idx + 1}</span><div class="practice-timeline__body"><span class="practice-timeline__title">${escapeHTML(ex?.name || 'Ejercicio no disponible')} · ${escapeHTML(MOBILITY_SIDE_LABELS[step.side] || step.side)}</span><span class="practice-timeline__meta">${escapeHTML(MOBILITY_MODE_LABELS[step.mode] || step.mode)}: ${escapeHTML(String(step.targetValue))} ${unit}${trans}</span>${step.notes ? `<span class="practice-timeline__meta">Nota: ${escapeHTML(step.notes)}</span>` : ''}</div></div>`;
       }).join('');
-      const details = `<p class="practice-row__description">${escapeHTML(routine.description || '')}</p>${issue ? `<p class="strength-manager__warning">${escapeHTML(issue)}</p>` : ''}${timeline ? `<span class="practice-row__section-label">Pasos de la rutina</span><div class="practice-timeline">${timeline}</div>` : ''}<div class="practice-row__actions">${renderLobbyAction({ kind: 'icon', icon: 'edit', label: 'Editar rutina', className: 'edit' })}${renderLobbyAction({ kind: 'icon', icon: 'delete', label: 'Eliminar rutina', className: 'remove' })}</div>`;
+      const details = `<p class="practice-row__description">${escapeHTML(routine.description || '')}</p>${issue ? `<p class="strength-manager__warning">${escapeHTML(issue)}</p>` : ''}${timeline ? `<span class="practice-row__section-label">Pasos de la rutina</span><div class="practice-timeline">${timeline}</div>` : ''}<div class="practice-row__actions">${renderLobbyAction({ kind: 'icon', icon: 'edit', label: 'Editar rutina', className: 'edit' })}</div>`;
       staging.innerHTML = renderPracticeRow({ title: routine.name, metadata: `${routine.steps?.length || 0} pasos`, duration: `${Math.ceil(estimateMobilityDuration(routine) / 60)} min`, details, actions, state: issue ? 'invalid' : '' });
       const row = staging.firstElementChild;
       row.querySelector('.practice-row__expand').onclick = event => { const expanded = row.classList.toggle('is-expanded'); event.currentTarget.setAttribute('aria-expanded', String(expanded)); event.currentTarget.querySelector('.disclosure-mark').textContent = expanded ? '−' : '+'; row.querySelector('.practice-row__details').hidden = !expanded; };
       row.querySelector('.play').onclick = () => timer(routine);
       row.querySelector('.edit').onclick = () => { draft = structuredClone(routine); builder(); };
-      row.querySelector('.remove').onclick = async () => {
-        const sessions = await getAllData(db, 'compound_sessions');
-        const affected = sessions.filter(s => s.blocks?.some(b => b.module === 'mobility' && b.presetId === routine.id));
-        if (!confirm(`¿Eliminar “${routine.name}”? Se retirará de ${affected.length} sesión(es) compuesta(s).`)) return;
-        for (const session of affected) { session.blocks = session.blocks.filter(b => !(b.module === 'mobility' && b.presetId === routine.id)); await putData(db, 'compound_sessions', session); }
-        await deleteData(db, 'mobility_routines', routine.id); await reload(); lobby();
-      };
+      addVersionActions(row.querySelector('.practice-row__actions'), routine, copy => {
+        draft = copy;
+        builder();
+      }, async status => {
+        await putData(db, 'mobility_routines', { ...routine, status });
+        await reload();
+        lobby();
+      }, row.querySelector('.practice-row__title-stack') || row.querySelector('.practice-row__title').parentElement);
       list.appendChild(row);
     });
   }

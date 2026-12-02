@@ -1,4 +1,5 @@
-import { getAllData, addData, putData, deleteData } from '../db.js';
+import { addVersionActions, createArchiveFilter } from './evolutionUi.js';
+import { getAllData, addData, putData } from '../db.js';
 import { renderBreathworkScreen } from './breathwork.js';
 import { renderStrengthScreen } from './strength.js';
 import { renderMobilityScreen } from './mobility.js';
@@ -14,6 +15,7 @@ import { createCompoundSessionResult } from '../utils/sessionResults.js';
 
 export async function renderSessionsScreen(container, db, onNavigate, initialSessionId = null, initialView = 'lobby') {
   let activeView = initialView; // 'lobby' | 'builder' | 'transition'
+  const filterList = createArchiveFilter();
   let sessionsCatalog = [];
   let currentSession = null;
   let currentBlockIndex = 0;
@@ -24,7 +26,8 @@ export async function renderSessionsScreen(container, db, onNavigate, initialSes
   let routineMode = 'habitual';
 
   // Estado del editor (builder)
-  let editingSession = null;
+  let editingSession = initialSessionId?.draft || null;
+  if (editingSession) { activeView = 'builder'; initialSessionId = null; }
   let presetsCatalog = {
     breathwork: [],
     strength: [],
@@ -52,17 +55,19 @@ export async function renderSessionsScreen(container, db, onNavigate, initialSes
         .filter(circuit => getCircuitValidation(circuit, strengthExercises).isValid)
         .map(circuit => ({
           id: circuit.id,
+          status: circuit.status,
           name: circuit.name,
           defaultDuration: estimateStrengthCircuitDuration(circuit, strengthExercises)
         }));
-      presetsCatalog.yoga = yg.map(s => ({ id: s.id, name: s.name, defaultDuration: 600 }));
+      presetsCatalog.yoga = yg.map(s => ({ id: s.id, status: s.status, name: s.name, defaultDuration: 600 }));
       presetsCatalog.acupuncture = ac.map(a => ({ id: a.id, name: a.name, defaultDuration: 420 }));
-      presetsCatalog.mobility = mobilityRoutines.filter(r => !validateMobilityRoutine(r, mobilityExercises)).map(r => ({ id: r.id, name: r.name, defaultDuration: estimateMobilityDuration(r) }));
+      presetsCatalog.mobility = mobilityRoutines.filter(r => !validateMobilityRoutine(r, mobilityExercises)).map(r => ({ id: r.id, status: r.status, name: r.name, defaultDuration: estimateMobilityDuration(r) }));
 
       // Si nos pasaron un sessionId inicial para editar
       if (initialSessionId && !editingSession) {
         const found = sessionsCatalog.find(s => s.id === initialSessionId);
         if (found) {
+          initialSessionId = null;
           if (found.packId === 'integral-movimiento-v13') {
             currentSession = found;
             currentBlockIndex = 0;
@@ -142,6 +147,7 @@ export async function renderSessionsScreen(container, db, onNavigate, initialSes
     layout.querySelector('#btn-back-home').addEventListener('click', () => onNavigate('inicio'));
     layout.querySelector('#btn-create-session').addEventListener('click', () => {
       editingSession = {
+        status: 'active',
         id: 'compound-' + Date.now(),
         name: 'Nueva Sesión Integrada',
         description: 'Descripción breve de la rutina...',
@@ -162,14 +168,15 @@ export async function renderSessionsScreen(container, db, onNavigate, initialSes
 
     const listContainer = layout.querySelector('#sessions-list');
     
-    if (sessionsCatalog.length === 0) {
+    const visible = filterList(listContainer, sessionsCatalog, renderLobby);
+    const visibleSessions = visible
+      .filter(session => (session.mode || 'habitual') === routineMode)
+      .sort((a, b) => (Number(a.order) || 99) - (Number(b.order) || 99));
+
+    if (visibleSessions.length === 0) {
       listContainer.innerHTML = '<p class="compound-sessions-empty">No hay sesiones disponibles. Haz clic en "+ Crear Sesión" para construir tu primera rutina.</p>';
       return;
     }
-
-    const visibleSessions = sessionsCatalog
-      .filter(session => session.mode === routineMode || (!session.mode && routineMode === 'habitual'))
-      .sort((a, b) => (Number(a.order) || 99) - (Number(b.order) || 99));
 
     visibleSessions.forEach(session => {
       const el = document.createElement('div');
@@ -189,13 +196,16 @@ export async function renderSessionsScreen(container, db, onNavigate, initialSes
         refresh();
       });
 
-      el.querySelector('.btn-delete-session')?.addEventListener('click', async () => {
-        if (confirm(`¿Seguro que deseas eliminar la sesión "${session.name}"?`)) {
-          await deleteData(db, 'compound_sessions', session.id);
-          refresh();
-        }
+      addVersionActions(el.querySelector('.compound-session-card__icons'), session, copy => {
+        delete copy.packId;
+        editingSession = copy;
+        activeView = 'builder';
+        refresh();
+      }, async status => {
+        await putData(db, 'compound_sessions', { ...session, status });
+        await refresh();
       });
-      
+
       const playButton = el.querySelector('.btn-play-session');
       if (!invalidReason) {
         playButton.addEventListener('click', () => startSession(session));
@@ -363,7 +373,7 @@ export async function renderSessionsScreen(container, db, onNavigate, initialSes
 
         modSelect.addEventListener('change', (e) => {
           block.module = e.target.value;
-          const newPresets = presetsCatalog[block.module] || [];
+          const newPresets = (presetsCatalog[block.module] || []).filter(p => p.status !== 'archived');
           if (newPresets.length > 0) {
             block.presetId = newPresets[0].id;
             block.nameOverride = newPresets[0].name;

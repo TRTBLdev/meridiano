@@ -65,6 +65,8 @@ const ASSETS = [
   './js/utils/mobilityUtils.js',
   './js/utils/sanitize.js',
   './js/utils/sessionResults.js',
+  './js/utils/evolution.js',
+  './js/components/evolutionUi.js',
   './js/utils/strengthUtils.js',
   './js/utils/synth.js',
   './js/utils/yogaUtils.js'

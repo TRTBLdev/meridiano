@@ -1,6 +1,6 @@
+import { addVersionActions, createArchiveFilter } from './evolutionUi.js';
 import {
-  deleteStrengthCircuitAndDetach,
-  deleteStrengthExerciseAndDetach,
+  removeStrengthExercise,
   getAllData,
   putData
 } from '../db.js';
@@ -10,6 +10,7 @@ import {
   deriveCircuitEquipment,
   estimateStrengthCircuitDuration,
   getCircuitValidation,
+  getStrengthTrackingMode,
   getStrengthExercise
 } from '../utils/strengthUtils.js';
 
@@ -29,11 +30,9 @@ function parseList(value) {
   return value.split(',').map(item => item.trim()).filter(Boolean);
 }
 
-function formatAffected(items) {
-  return items.map(item => `• ${item.name}${item.becomesEmpty ? ' (quedará vacío)' : ''}`).join('\n');
-}
-
 export async function renderStrengthManager(container, db) {
+  const filterCircuits = createArchiveFilter();
+  const filterExercises = createArchiveFilter();
   let exercises = [];
   let circuits = [];
   let activeSubTab = 'exercises';
@@ -141,7 +140,13 @@ export async function renderStrengthManager(container, db) {
       event.preventDefault();
       const mode = modeSelect.value;
       const exId = editingExercise?.id || target.querySelector('#strength-ex-id').value.trim().toLowerCase();
+      if (!editingExercise && exercises.some(exercise => exercise.id === exId)) {
+        alert('Ya existe un ejercicio con ese ID.');
+        return;
+      }
       const data = {
+        status: 'active',
+        ...editingExercise,
         id: exId,
         name: target.querySelector('#strength-ex-name').value.trim(),
         focus: target.querySelector('#strength-ex-focus').value.trim(),
@@ -158,12 +163,13 @@ export async function renderStrengthManager(container, db) {
     });
 
     const list = target.querySelector('#strength-exercises-list');
-    if (exercises.length === 0) {
+    const visible = filterExercises(list, exercises, renderExercises);
+    if (visible.length === 0) {
       list.innerHTML = '<p class="strength-manager__empty">No hay ejercicios. Registra el primero para construir circuitos.</p>';
       return;
     }
-    exercises.forEach(exercise => {
-      const dependencies = circuits.filter(circuit => (circuit.exercises || []).some(entry => entry.exerciseId === exercise.id));
+    visible.forEach(exercise => {
+
       const item = document.createElement('article');
       item.className = 'strength-manager__item acu-point-card';
       item.style.cssText = 'display:flex; justify-content:space-between; align-items:flex-start; margin-bottom:12px;';
@@ -181,7 +187,7 @@ export async function renderStrengthManager(container, db) {
 
       item.innerHTML = `
         <div style="flex:1; padding-right:16px;">
-          <div style="font-weight:600; font-size:0.95rem; color:var(--color-text-main); line-height:1.2;">${escapeHTML(exercise.name)}</div>
+          <div style="font-weight:600; font-size:0.95rem; color:var(--color-text-main); line-height:1.2;">${escapeHTML(exercise.name)}${exercise.status === 'archived' ? ' · Archivado' : ''}</div>
           ${detailsHtml}
           <div style="font-family:var(--font-mono); font-size:0.72rem; color:var(--color-text-muted); margin-top:4px;">
             Modo: <span style="color:var(--color-text-main); font-weight:500;">${exercise.mode === 'time' ? 'Prescripción por tiempo' : 'Prescripción por repeticiones'}</span>
@@ -194,7 +200,7 @@ export async function renderStrengthManager(container, db) {
           <span style="font-family:var(--font-mono); font-size:0.65rem; color:var(--color-text-muted); text-transform:uppercase; letter-spacing:0.05em;">${escapeHTML(exercise.id)}</span>
           <div style="display:flex; gap:4px;">
             <button class="btn-action-icon strength-edit-exercise" title="Editar" aria-label="Editar">${editIcon}</button>
-            <button class="btn-action-icon delete-icon strength-delete-exercise" title="Eliminar" aria-label="Eliminar">${deleteIcon}</button>
+            <button class="btn-action-icon delete-icon strength-delete-exercise" title="${exercise.status === 'archived' ? 'Reactivar ejercicio archivado' : 'Retirar ejercicio'}" aria-label="${exercise.status === 'archived' ? 'Reactivar' : 'Retirar ejercicio'}">${exercise.status === 'archived' ? 'Reactivar' : deleteIcon}</button>
           </div>
         </div>`;
       item.querySelector('.strength-edit-exercise').addEventListener('click', () => {
@@ -203,12 +209,13 @@ export async function renderStrengthManager(container, db) {
         renderExercises();
       });
       item.querySelector('.strength-delete-exercise').addEventListener('click', async () => {
-        const warning = dependencies.length
-          ? `Se retirará de estos circuitos:\n${formatAffected(dependencies.map(circuit => ({ ...circuit, becomesEmpty: circuit.exercises.length === 1 })))}\n\n`
-          : '';
-        if (!confirm(`${warning}¿Eliminar el ejercicio "${exercise.name}"?`)) return;
-        const affected = await deleteStrengthExerciseAndDetach(db, exercise.id);
-        alert(affected.length ? `Ejercicio eliminado. Circuitos actualizados:\n${formatAffected(affected)}` : 'Ejercicio eliminado.');
+        if (exercise.status === 'archived') {
+          await putData(db, 'strength_exercises', { ...exercise, status: 'active' });
+        } else {
+          if (!confirm('Si hay ejecuciones, se archivará el ejercicio. Si nunca se ejecutó, se eliminará también de sus circuitos. ¿Continuar?')) return;
+          const { archived } = await removeStrengthExercise(db, exercise.id);
+          alert(archived ? 'Ejercicio archivado.' : 'Ejercicio eliminado.');
+        }
         await refresh();
       });
       list.appendChild(item);
@@ -238,7 +245,7 @@ export async function renderStrengthManager(container, db) {
               <div class="strength-circuit-builder__add">
                 <select id="strength-circuit-add-select" class="acu-select-flat">
                   <option value="">Seleccionar ejercicio</option>
-                  ${exercises.map(exercise => `<option value="${escapeAttribute(exercise.id)}">${escapeHTML(exercise.name)}</option>`).join('')}
+                  ${exercises.filter(exercise => exercise.status !== 'archived').map(exercise => `<option value="${escapeAttribute(exercise.id)}">${escapeHTML(exercise.name)}</option>`).join('')}
                 </select>
                 <button type="button" class="strength-manager__text-action" id="strength-circuit-add">+ Agregar</button>
               </div>
@@ -284,16 +291,17 @@ export async function renderStrengthManager(container, db) {
         const exercise = getStrengthExercise(exercises, entry.exerciseId);
         const row = document.createElement('div');
         row.className = `strength-circuit-entry ${exercise ? '' : 'invalid'}`;
-        const override = exercise?.mode === 'time' ? entry.durationOverride : entry.repsOverride;
+        const timed = getStrengthTrackingMode(entry, exercise, editingCircuit) === 'duration';
+        const override = timed ? entry.durationOverride : entry.repsOverride;
         const defaultWeight = exercise?.defaultWeight > 0 ? exercise.defaultWeight : null;
         const weightValue = entry.weightOverride != null ? entry.weightOverride : (defaultWeight ?? '');
         row.innerHTML = `
           <span class="strength-circuit-entry__index">${index + 1}</span>
-          <div class="strength-circuit-entry__main"><strong>${escapeHTML(exercise?.name || 'Ejercicio no disponible')}</strong><small>${exercise ? (exercise.mode === 'time' ? 'Asignar tiempo en este circuito' : 'Asignar repeticiones en este circuito') : escapeHTML(entry.exerciseId)}</small></div>
+          <div class="strength-circuit-entry__main"><strong>${escapeHTML(exercise?.name || 'Ejercicio no disponible')}</strong><small>${exercise ? (timed ? 'Asignar tiempo en este circuito' : 'Asignar repeticiones en este circuito') : escapeHTML(entry.exerciseId)}</small></div>
           ${exercise ? `
             <div style="display: flex; gap: 8px; align-items: flex-end;">
               <label class="strength-circuit-entry__override" style="max-width: 90px;">
-                <span>${exercise.mode === 'time' ? 'Tiempo (s)' : 'Repeticiones'}</span>
+                <span>${timed ? 'Tiempo (s)' : 'Repeticiones'}</span>
                 <input type="number" class="acu-input-flat input-prescription" min="1" value="${override ?? ''}" placeholder="Asignar" required>
               </label>
               <label class="strength-circuit-entry__override" style="max-width: 75px;">
@@ -323,8 +331,8 @@ export async function renderStrengthManager(container, db) {
         if (prescriptionInput && exercise) {
           prescriptionInput.addEventListener('input', () => {
             const value = prescriptionInput.value ? Number(prescriptionInput.value) : null;
-            entry.repsOverride = exercise.mode === 'reps' ? value : null;
-            entry.durationOverride = exercise.mode === 'time' ? value : null;
+            entry.repsOverride = timed ? null : value;
+            entry.durationOverride = timed ? value : null;
           });
         }
         const weightInput = row.querySelector('.input-weight');
@@ -355,7 +363,7 @@ export async function renderStrengthManager(container, db) {
       event.preventDefault();
       const hasInvalidEntry = circuitEntries.some(entry => {
         const exercise = getStrengthExercise(exercises, entry.exerciseId);
-        const value = exercise?.mode === 'time' ? entry.durationOverride : entry.repsOverride;
+        const value = getStrengthTrackingMode(entry, exercise, editingCircuit) === 'duration' ? entry.durationOverride : entry.repsOverride;
         return !exercise || !Number.isFinite(Number(value)) || Number(value) <= 0;
       });
       if (circuitEntries.length === 0 || hasInvalidEntry) {
@@ -363,6 +371,8 @@ export async function renderStrengthManager(container, db) {
         return;
       }
       const data = {
+        status: 'active',
+        ...editingCircuit,
         id: editingCircuit?.id || `strength-circuit-${Date.now()}`,
         name: target.querySelector('#strength-circuit-name').value.trim(),
         description: target.querySelector('#strength-circuit-description').value.trim(),
@@ -379,15 +389,15 @@ export async function renderStrengthManager(container, db) {
     });
 
     const list = target.querySelector('#strength-circuits-list');
-    if (circuits.length === 0) {
+    const visible = filterCircuits(list, circuits, renderCircuits);
+    if (visible.length === 0) {
       list.innerHTML = '<p class="strength-manager__empty">No hay circuitos. Crea uno desde el catálogo de ejercicios.</p>';
       return;
     }
-    circuits.forEach(circuit => {
+    visible.forEach(circuit => {
       const validation = getCircuitValidation(circuit, exercises);
       const equipment = deriveCircuitEquipment(circuit, exercises);
       const duration = estimateStrengthCircuitDuration(circuit, exercises);
-      const dependencies = [];
       const item = document.createElement('article');
       item.className = `strength-manager__item ${validation.isValid ? '' : 'invalid'}`;
       item.innerHTML = `
@@ -401,7 +411,6 @@ export async function renderStrengthManager(container, db) {
         </div>
         <div class="strength-manager__item-actions">
           <button class="btn-action-icon strength-edit-circuit" title="Editar" aria-label="Editar">${editIcon}</button>
-          <button class="btn-action-icon delete-icon strength-delete-circuit" title="Eliminar" aria-label="Eliminar">${deleteIcon}</button>
         </div>`;
       item.querySelector('.strength-edit-circuit').addEventListener('click', () => {
         editingCircuit = structuredClone(circuit);
@@ -409,13 +418,13 @@ export async function renderStrengthManager(container, db) {
         circuitFormOpen = true;
         renderCircuits();
       });
-      item.querySelector('.strength-delete-circuit').addEventListener('click', async () => {
-        const sessions = await getAllData(db, 'compound_sessions');
-        dependencies.push(...sessions.filter(session => (session.blocks || []).some(block => block.module === 'strength' && block.presetId === circuit.id)));
-        const warning = dependencies.length ? `Se retirará de estas sesiones compuestas:\n${dependencies.map(session => `• ${session.name}`).join('\n')}\n\n` : '';
-        if (!confirm(`${warning}¿Eliminar el circuito "${circuit.name}"?`)) return;
-        const affected = await deleteStrengthCircuitAndDetach(db, circuit.id);
-        alert(affected.length ? `Circuito eliminado. Sesiones actualizadas:\n${formatAffected(affected)}` : 'Circuito eliminado.');
+      addVersionActions(item.querySelector('.strength-manager__item-actions'), circuit, copy => {
+        editingCircuit = copy;
+        circuitEntries = copy.exercises;
+        circuitFormOpen = true;
+        renderCircuits();
+      }, async status => {
+        await putData(db, 'strength_circuits', { ...circuit, status });
         await refresh();
       });
       list.appendChild(item);

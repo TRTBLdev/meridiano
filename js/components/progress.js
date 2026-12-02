@@ -1,3 +1,4 @@
+import { strengthEntriesForLog } from '../utils/evolution.js';
 import { getAllData, putData } from '../db.js';
 import { escapeHTML } from '../utils/sanitize.js';
 import { renderTechnicalTitle } from './ui.js';
@@ -222,16 +223,7 @@ async function initProgressCharts(db, container) {
         const dateStr = new Date(log.date).toLocaleDateString('es-ES', { day: 'numeric', month: 'short' });
         
         // Buscar entradas de fuerza en logs directos o en bloques compuestos
-        let strengthEntries = [];
-        if (log.type === 'strength' && log.strengthResult?.entries) {
-          strengthEntries = log.strengthResult.entries;
-        } else if (log.type === 'compound' && log.blocks) {
-          log.blocks.forEach(b => {
-            if (b.module === 'strength' && b.result?.entries) {
-              strengthEntries.push(...b.result.entries);
-            }
-          });
-        }
+        const strengthEntries = strengthEntriesForLog(log);
 
         const matchEntries = strengthEntries.filter(e => (e.familyId || exerciseFamily.get(e.exerciseId)) === familyKey || familyConfig.ids.includes(e.exerciseId));
         if (matchEntries.length > 0) {

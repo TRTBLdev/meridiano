@@ -1,3 +1,4 @@
+import { addVersionActions, createArchiveFilter } from './evolutionUi.js';
 import { addData, putData } from '../db.js';
 import { renderDotMatrix } from '../utils/dotmatrix.js';
 import { escapeAttribute, escapeHTML } from '../utils/sanitize.js';
@@ -70,6 +71,8 @@ export async function renderYogaScreen(container, db, onNavigate, orchestratorCo
   // Catálogos cargados de la base de datos
   let posturesCatalog = [];
   let blocksCatalog = [];
+  const filterList = createArchiveFilter();
+  let editingSource;
   let sequencesCatalog = [];
   let movementPreferences = [];
 
@@ -132,23 +135,6 @@ export async function renderYogaScreen(container, db, onNavigate, orchestratorCo
     });
   }
 
-  // Helper para borrar secuencia de IndexedDB
-  function deleteSequenceFromStore(id) {
-    return new Promise((resolve, reject) => {
-      if (!db) return reject(new Error('Base de datos no disponible'));
-      try {
-        const tx = db.transaction('yoga_sequences', 'readwrite');
-        const store = tx.objectStore('yoga_sequences');
-        const req = store.delete(id);
-        req.onsuccess = () => resolve();
-        req.onerror = () => reject(req.error);
-      } catch (err) {
-        reject(err);
-      }
-    });
-  }
-
-  // Inicializar catálogos
   async function loadData() {
     posturesCatalog = await getStoreData('yoga_postures');
     if (posturesCatalog.length === 0) posturesCatalog = FALLBACK_POSTURES;
@@ -165,6 +151,7 @@ export async function renderYogaScreen(container, db, onNavigate, orchestratorCo
   // Carga una secuencia en el constructor/editor
   function loadSequence(seq) {
     if (!seq) return;
+    editingSource = seq;
     sequenceId = seq.id || `seq-custom-${Date.now()}`;
     sequenceName = seq.name || 'Nueva Secuencia';
     currentSequenceItems = [];
@@ -182,6 +169,7 @@ export async function renderYogaScreen(container, db, onNavigate, orchestratorCo
               entry.id === post.id || entry.exerciseId === post.id
             );
             currentSequenceItems.push({
+              sourceItem: item,
               type: 'posture',
               id: post.id,
               name: post.name,
@@ -197,6 +185,7 @@ export async function renderYogaScreen(container, db, onNavigate, orchestratorCo
           const blk = blocksCatalog.find(b => b.id === item.id);
           if (blk) {
             currentSequenceItems.push({
+              sourceItem: item,
               type: 'block',
               id: blk.id,
               name: blk.name,
@@ -462,11 +451,12 @@ export async function renderYogaScreen(container, db, onNavigate, orchestratorCo
     const seqListContainer = lobbyEl.querySelector('#lobby-sequences-list');
     seqListContainer.innerHTML = '';
 
-    if (sequencesCatalog.length === 0) {
+    const visible = filterList(seqListContainer, sequencesCatalog, render);
+    if (visible.length === 0) {
       seqListContainer.innerHTML = '<p class="lobby-empty">No hay secuencias disponibles.</p>';
     }
 
-    sequencesCatalog.forEach(seq => {
+    visible.forEach(seq => {
       const isCustom = seq.id.startsWith('seq-custom-') || seq.id.startsWith('custom-');
       const totalMin = getSequenceDuration(seq);
 
@@ -526,7 +516,6 @@ export async function renderYogaScreen(container, db, onNavigate, orchestratorCo
           
           <div class="practice-row__actions">
             ${renderLobbyAction({ kind: 'icon', icon: 'edit', label: 'Configurar secuencia', className: 'btn-edit' })}
-            ${renderLobbyAction({ kind: 'icon', icon: 'delete', label: 'Borrar secuencia', className: 'btn-delete' })}
           </div>
         </div>
       `;
@@ -564,23 +553,22 @@ export async function renderYogaScreen(container, db, onNavigate, orchestratorCo
         render();
       });
 
-      accordionItem.querySelector('.btn-delete').addEventListener('click', async () => {
-        if (confirm(`¿Estás seguro de que deseas eliminar la secuencia "${seq.name}"?`)) {
-          try {
-            await deleteSequenceFromStore(seq.id);
-            await loadData();
-            render();
-          } catch (err) {
-            alert('Error al borrar secuencia.');
-          }
-        }
-      });
+      addVersionActions(accordionItem.querySelector('.practice-row__actions'), seq, copy => {
+        loadSequence(copy);
+        activeView = 'editor';
+        render();
+      }, async status => {
+        await saveSequenceToStore({ ...seq, status });
+        await loadData();
+        render();
+      }, accordionItem.querySelector('.practice-row__title-stack'));
 
       seqListContainer.appendChild(accordionItem);
     });
 
     // Crear Secuencia Vacía
     lobbyEl.querySelector('#btn-lobby-create').addEventListener('click', () => {
+      editingSource = null;
       sequenceId = `seq-custom-${Date.now()}`;
       sequenceName = 'Nueva Secuencia';
       currentSequenceItems = [];
@@ -952,6 +940,7 @@ export async function renderYogaScreen(container, db, onNavigate, orchestratorCo
       const serializedItems = currentSequenceItems.map(item => {
         if (item.type === 'posture') {
           return {
+            ...item.sourceItem,
             type: 'posture',
             id: item.id,
             customHoldTime: item.holdTime,
@@ -959,6 +948,7 @@ export async function renderYogaScreen(container, db, onNavigate, orchestratorCo
           };
         } else {
           return {
+            ...item.sourceItem,
             type: 'block',
             id: item.id
           };
@@ -966,9 +956,11 @@ export async function renderYogaScreen(container, db, onNavigate, orchestratorCo
       });
 
       const savedSeq = {
-        id: sequenceId.startsWith('seq-custom-') ? sequenceId : `seq-custom-${Date.now()}`,
+        status: 'active',
+        ...editingSource,
+        id: sequenceId,
         name: name,
-        description: 'Secuencia de yoga guardada por el usuario',
+        description: editingSource?.description ?? 'Secuencia de yoga guardada por el usuario',
         items: serializedItems,
         reboundTime: reboundTime,
         savasanaTime: savasanaTime

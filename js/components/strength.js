@@ -1,3 +1,4 @@
+import { createArchiveFilter } from './evolutionUi.js';
 import { addData, getAllData, putData } from '../db.js';
 import { escapeHTML } from '../utils/sanitize.js';
 import { renderDotMatrix } from '../utils/dotmatrix.js';
@@ -31,6 +32,7 @@ import { playQuartzBowlRing } from '../utils/synth.js';
 export async function renderStrengthScreen(container, db, onNavigate, orchestratorConfig = null) {
   let activeView = 'lobby';
   let exercises = [];
+  const filterList = createArchiveFilter();
   let circuits = [];
   let movementPreferences = [];
   let currentCircuit = null;
@@ -97,12 +99,13 @@ export async function renderStrengthScreen(container, db, onNavigate, orchestrat
     layout.querySelector('#btn-back-home').addEventListener('click', () => onNavigate('inicio'));
 
     const circuitsList = layout.querySelector('#lobby-circuits-list');
-    if (circuits.length === 0) {
+    const visible = filterList(circuitsList, circuits, () => { container.replaceChildren(); renderLobby(); });
+    if (visible.length === 0) {
       circuitsList.innerHTML = '<p class="lobby-empty">No hay circuitos disponibles. Crea uno desde Syllabus &gt; Fuerza.</p>';
       return;
     }
 
-    circuits.forEach(circuit => {
+    visible.forEach(circuit => {
       const validation = getCircuitValidation(circuit, exercises);
       const circuitEntries = Array.isArray(circuit.exercises) ? circuit.exercises : [];
       const estimatedMin = Math.ceil(estimateStrengthCircuitDuration(circuit, exercises) / 60);
@@ -142,7 +145,7 @@ export async function renderStrengthScreen(container, db, onNavigate, orchestrat
 
       const rowStaging = document.createElement('div');
       rowStaging.innerHTML = renderPracticeRow({
-        title: circuit.name,
+        title: circuit.name + (circuit.status === 'archived' ? ' · Archivado' : ''),
         metadata: `${circuit.rounds}R × ${circuitEntries.length}E`,
         duration: `${estimatedMin} min`,
         details,
