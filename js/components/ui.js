@@ -6,7 +6,7 @@ export function renderTechnicalTitle(title, { level = 2, className = '', id = ''
     style ? `style="${style}"` : ''
   ].filter(Boolean).join(' ');
 
-  return `<${tag} ${attributes}>[ ${title} ]</${tag}>`;
+  return `<${tag} ${attributes}>[&nbsp;${title}&nbsp;]</${tag}>`;
 }
 
 export function setAccordionExpanded(button, body, expanded) {

@@ -566,7 +566,7 @@ body.dark-theme .lobby-panel--config .btn-block-action:hover:not(:disabled) {
 @media (max-width: 767px) {
   .lobby-viewport {
     min-height: calc(100dvh - 52px);
-    padding: 2rem 1rem 5rem;
+    padding: 2rem 1rem calc(6.5rem + env(safe-area-inset-bottom, 0px));
   }
 
   .lobby-header {

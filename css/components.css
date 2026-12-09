@@ -1775,12 +1775,14 @@ body.dark-theme .compound-sessions-panel {
   .compound-sessions-header,
   .compound-builder-blocks__header,
   .compound-session-card__header {
+    flex-direction: column;
     align-items: flex-start;
   }
 
-  .compound-sessions-header,
-  .compound-builder-blocks__header {
-    flex-direction: column;
+  .compound-session-card__icons {
+    flex-wrap: wrap;
+    gap: 8px 12px;
+    width: 100%;
   }
 
   .compound-block__fields {
